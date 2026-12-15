@@ -83,7 +83,7 @@ export function renderSheetPage(p: Project, page: number): HTMLCanvasElement {
 
   const rows = flat.slice(page * ROWS, page * ROWS + ROWS);
   const ty = y0 + hh;
-  rows.forEach((f, r) => drawRow(ctx, p, f, flat, xs, ty + r * ROW_H));
+  rows.forEach((f, r) => drawRow(ctx, f, xs, ty + r * ROW_H));
 
   // 罫線
   ctx.strokeStyle = "#222";
@@ -110,7 +110,7 @@ export function renderSheetPage(p: Project, page: number): HTMLCanvasElement {
   return c;
 }
 
-function drawRow(ctx: CanvasRenderingContext2D, p: Project, f: FlatPanel, flat: FlatPanel[], xs: number[], y: number) {
+function drawRow(ctx: CanvasRenderingContext2D, f: FlatPanel, xs: number[], y: number) {
   const pad = 10;
   // カット番号（カットの最初のパネルだけ）。シーンの頭ならシーン名も
   if (f.panelIndex === 0) {
@@ -165,8 +165,6 @@ function drawRow(ctx: CanvasRenderingContext2D, p: Project, f: FlatPanel, flat: 
     ctx.fillText(`計${cutDuration(f.cut).toFixed(1)}`, cx, y + ROW_H - 16);
   }
   ctx.textAlign = "left";
-  void flat;
-  void p;
 }
 
 function canvasToBytes(c: HTMLCanvasElement, type: string, quality?: number): Promise<Uint8Array> {

@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Editor, ONION_COLOR, type CamKey, type OnionPanel, type OnionSettings, type Tool } from "./Editor";
 import { exportAnimatic, exportSheetPDF, exportSheetPNGs, safeName } from "./exporters";
 import { Inspector } from "./Inspector";
-import { STAGE_H, STAGE_W, clonePanel, flatten, movePanel, mapCut, mapScene, newCut, newLayer, newPanel, newProject, newScene, normalizeProject, totalDuration, type Project } from "./model";
+import { STAGE_H, STAGE_W, clonePanel, flatten, insertLayerAfterActive, movePanel, mapCut, mapScene, newCut, newLayer, newPanel, newProject, newScene, normalizeProject, totalDuration, type Panel, type Project } from "./model";
 import { Outline } from "./Outline";
 import { autosave, baseName, confirmAsk, fileToDataURL, isTauri, loadAutosave, openText, pickFile, saveAs, saveManyToFolder, setWindowTitle, writeBytes } from "./platform";
-import { panelAtTime } from "./render";
+import { makeCanvas, panelAtTime } from "./render";
 import { store, useProject, useStoreTick } from "./store";
 import { Timeline } from "./Timeline";
 
@@ -123,16 +123,13 @@ export function App() {
   }, [project.audio?.src]);
 
   // ---- コマ割り ----
-  const addPanel = () => {
-    const pn = newPanel(sel.panel.duration);
+  /** 選んでいるパネルのすぐ後ろに入れて、それを選ぶ */
+  const insertPanelAfterSelected = (pn: Panel) => {
     store.update((p) => mapCut(p, sel.cut.id, (c) => ({ ...c, panels: c.panels.flatMap((x) => (x.id === sel.panel.id ? [x, pn] : [x])) })));
     select(pn.id);
   };
-  const dupPanel = () => {
-    const pn = clonePanel(sel.panel);
-    store.update((p) => mapCut(p, sel.cut.id, (c) => ({ ...c, panels: c.panels.flatMap((x) => (x.id === sel.panel.id ? [x, pn] : [x])) })));
-    select(pn.id);
-  };
+  const addPanel = () => insertPanelAfterSelected(newPanel(sel.panel.duration));
+  const dupPanel = () => insertPanelAfterSelected(clonePanel(sel.panel));
   const addCut = () => {
     const c = newCut(String(sel.cutNumber + 1));
     store.update((p) => mapScene(p, sel.scene.id, (s) => ({ ...s, cuts: s.cuts.flatMap((x) => (x.id === sel.cut.id ? [x, c] : [x])) })));
@@ -171,9 +168,7 @@ export function App() {
     const url = await fileToDataURL(file);
     const img = new Image();
     await new Promise((r, j) => ((img.onload = r), (img.onerror = j), (img.src = url)));
-    const c = document.createElement("canvas");
-    c.width = STAGE_W;
-    c.height = STAGE_H;
+    const c = makeCanvas();
     const k = Math.min(STAGE_W / img.width, STAGE_H / img.height);
     const w = img.width * k;
     const h = img.height * k;
@@ -182,13 +177,7 @@ export function App() {
     store.update((p) =>
       mapCut(p, sel.cut.id, (cut) => ({
         ...cut,
-        panels: cut.panels.map((pn) => {
-          if (pn.id !== sel.panel.id) return pn;
-          const i = pn.layers.findIndex((l) => l.id === pn.activeLayerId);
-          const layers = pn.layers.slice();
-          layers.splice(i + 1, 0, layer);
-          return { ...pn, layers, activeLayerId: layer.id };
-        }),
+        panels: cut.panels.map((pn) => (pn.id === sel.panel.id ? insertLayerAfterActive(pn, layer) : pn)),
       })),
     );
     say(`画像「${file.name}」を新しいレイヤーに取り込みました`);
@@ -222,16 +211,19 @@ export function App() {
       say(`保存できませんでした：${e}`);
     }
   };
+  /** プロジェクトを丸ごと入れ替えて、先頭のパネルから始める */
+  const showProject = (p: Project, path: string | null) => {
+    store.replace(p, path);
+    stop();
+    setSelectedId(flatten(p)[0].panel.id);
+    setTimeState(0);
+  };
   const doOpen = async () => {
     if (store.dirty && !(await confirmAsk("保存していない変更があります。開くと失われます。続けますか？"))) return;
     try {
       const r = await openText(PROJECT_FILTER);
       if (!r) return;
-      const p = normalizeProject(JSON.parse(r.text));
-      store.replace(p, r.path);
-      stop();
-      setSelectedId(flatten(p)[0].panel.id);
-      setTimeState(0);
+      showProject(normalizeProject(JSON.parse(r.text)), r.path);
       say(`開きました：${r.path}`);
     } catch (e) {
       say(`開けませんでした：${e}`);
@@ -239,11 +231,7 @@ export function App() {
   };
   const doNew = async () => {
     if (store.dirty && !(await confirmAsk("保存していない変更があります。新しく作ると失われます。続けますか？"))) return;
-    const p = newProject();
-    store.replace(p, null);
-    stop();
-    setSelectedId(flatten(p)[0].panel.id);
-    setTimeState(0);
+    showProject(newProject(), null);
   };
 
   // ---- 書き出し ----

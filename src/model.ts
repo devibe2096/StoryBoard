@@ -155,10 +155,6 @@ export function mapScene(p: Project, sceneId: string, fn: (s: Scene) => Scene): 
   return { ...p, scenes: p.scenes.map((s) => (s.id === sceneId ? fn(s) : s)) };
 }
 
-export function findPanel(p: Project, panelId: string): FlatPanel | undefined {
-  return flatten(p).find((f) => f.panel.id === panelId);
-}
-
 function move<T>(arr: T[], from: number, to: number): T[] {
   const a = arr.slice();
   const [x] = a.splice(from, 1);
@@ -227,6 +223,14 @@ export function moveScene(p: Project, sceneId: string, dir: -1 | 1): Project {
   const j = i + dir;
   if (i < 0 || j < 0 || j >= p.scenes.length) return p;
   return { ...p, scenes: move(p.scenes, i, j) };
+}
+
+/** 選んでいるレイヤーのすぐ上に layer を入れて、それを選ぶ */
+export function insertLayerAfterActive(pn: Panel, layer: Layer): Panel {
+  const i = pn.layers.findIndex((l) => l.id === pn.activeLayerId);
+  const layers = pn.layers.slice();
+  layers.splice(i + 1, 0, layer);
+  return { ...pn, layers, activeLayerId: layer.id };
 }
 
 /** 中身ごと複製（IDは振り直し） */

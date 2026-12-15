@@ -17,6 +17,17 @@ type Props = {
 
 const HEAD = 70;
 
+/** 押してから離すまで、ウィンドウ全体でポインターの動きを追う */
+function trackDrag(onMove: (ev: PointerEvent) => void, onEnd?: () => void) {
+  const end = () => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", end);
+    onEnd?.();
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", end);
+}
+
 export function Timeline({ project, flat, time, setTime, selectedId, onSelect, playing, audioDuration }: Props) {
   const [pps, setPps] = useState(80); // 1秒あたりの px
   const scroller = useRef<HTMLDivElement>(null);
@@ -44,13 +55,7 @@ export function Timeline({ project, flat, time, setTime, selectedId, onSelect, p
     (e.target as Element).setPointerCapture(e.pointerId);
     const seek = (ev: { clientX: number }) => setTime(Math.min(total, xToTime(ev.clientX)));
     seek(e);
-    const move = (ev: PointerEvent) => seek(ev);
-    const upFn = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", upFn);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", upFn);
+    trackDrag(seek);
   };
 
   // 右端で尺を変える
@@ -60,17 +65,13 @@ export function Timeline({ project, flat, time, setTime, selectedId, onSelect, p
     const x0 = e.clientX;
     const d0 = f.panel.duration;
     const key = `trim:${f.panel.id}:${Date.now()}`;
-    const move = (ev: PointerEvent) => {
-      const d = Math.max(1 / fps, Math.round((d0 + (ev.clientX - x0) / pps) * fps) / fps);
-      store.update((p) => mapPanel(p, f.panel.id, (pn) => ({ ...pn, duration: d })), key);
-    };
-    const upFn = () => {
-      store.endMerge();
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", upFn);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", upFn);
+    trackDrag(
+      (ev) => {
+        const d = Math.max(1 / fps, Math.round((d0 + (ev.clientX - x0) / pps) * fps) / fps);
+        store.update((p) => mapPanel(p, f.panel.id, (pn) => ({ ...pn, duration: d })), key);
+      },
+      () => store.endMerge(),
+    );
   };
 
   // 本体をドラッグして並べ替え
@@ -93,14 +94,10 @@ export function Timeline({ project, flat, time, setTime, selectedId, onSelect, p
       target = idx;
       setDropAt(idx);
     };
-    const upFn = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", upFn);
+    trackDrag(move, () => {
       setDropAt(null);
       if (moved && target !== null) store.update((p) => movePanelTo(p, f.panel.id, target!));
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", upFn);
+    });
   };
 
   // 音声の開始位置をずらす
@@ -108,17 +105,13 @@ export function Timeline({ project, flat, time, setTime, selectedId, onSelect, p
     const x0 = e.clientX;
     const o0 = project.audio?.offset ?? 0;
     const key = `aoff:${Date.now()}`;
-    const move = (ev: PointerEvent) => {
-      const off = Math.max(0, o0 - (ev.clientX - x0) / pps);
-      store.update((p) => (p.audio ? { ...p, audio: { ...p.audio, offset: Math.round(off * 100) / 100 } } : p), key);
-    };
-    const upFn = () => {
-      store.endMerge();
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", upFn);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", upFn);
+    trackDrag(
+      (ev) => {
+        const off = Math.max(0, o0 - (ev.clientX - x0) / pps);
+        store.update((p) => (p.audio ? { ...p, audio: { ...p.audio, offset: Math.round(off * 100) / 100 } } : p), key);
+      },
+      () => store.endMerge(),
+    );
   };
 
   // シーン・カットのまとまり

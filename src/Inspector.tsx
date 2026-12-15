@@ -1,5 +1,5 @@
 // 右側：パネルのメモ（セリフ・ト書き・秒数）、レイヤー、カメラ。
-import { STAGE_H, STAGE_W, fullCam, mapPanel, newLayer, type Cam, type Easing, type FlatPanel, type Panel, type Transition } from "./model";
+import { STAGE_H, STAGE_W, fullCam, insertLayerAfterActive, mapPanel, newLayer, type Cam, type Easing, type FlatPanel, type Layer, type Panel, type Transition } from "./model";
 import { store } from "./store";
 import type { CamKey } from "./Editor";
 import { Thumb } from "./Outline";
@@ -14,6 +14,11 @@ type Props = {
 
 function up(panelId: string, fn: (p: Panel) => Panel, merge?: string) {
   store.update((p) => mapPanel(p, panelId, fn), merge);
+}
+
+/** レイヤー1枚の項目を書き換える */
+function patchLayer(p: Panel, layerId: string, patch: Partial<Layer>): Panel {
+  return { ...p, layers: p.layers.map((l) => (l.id === layerId ? { ...l, ...patch } : l)) };
 }
 
 export function Inspector({ f, fps, camKey, setCamKey, onImportImage }: Props) {
@@ -76,12 +81,12 @@ export function Inspector({ f, fps, camKey, setCamKey, onImportImage }: Props) {
           {[...pn.layers].reverse().map((l) => (
             <li key={l.id} className={l.id === pn.activeLayerId ? "active" : ""} onClick={() => up(pn.id, (x) => ({ ...x, activeLayerId: l.id }))}>
               <label className="vis" onClick={(e) => e.stopPropagation()} title="表示">
-                <input type="checkbox" checked={l.visible} onChange={(e) => up(pn.id, (x) => ({ ...x, layers: x.layers.map((y) => (y.id === l.id ? { ...y, visible: e.target.checked } : y)) }))} />
+                <input type="checkbox" checked={l.visible} onChange={(e) => up(pn.id, (x) => patchLayer(x, l.id, { visible: e.target.checked }))} />
               </label>
               <input
                 className="lname"
                 value={l.name}
-                onChange={(e) => up(pn.id, (x) => ({ ...x, layers: x.layers.map((y) => (y.id === l.id ? { ...y, name: e.target.value } : y)) }), `lname:${l.id}`)}
+                onChange={(e) => up(pn.id, (x) => patchLayer(x, l.id, { name: e.target.value }), `lname:${l.id}`)}
                 onBlur={() => store.endMerge()}
               />
               <input
@@ -92,7 +97,7 @@ export function Inspector({ f, fps, camKey, setCamKey, onImportImage }: Props) {
                 value={l.opacity}
                 title={`不透明度 ${Math.round(l.opacity * 100)}%`}
                 onClick={(e) => e.stopPropagation()}
-                onChange={(e) => up(pn.id, (x) => ({ ...x, layers: x.layers.map((y) => (y.id === l.id ? { ...y, opacity: +e.target.value } : y)) }), `lop:${l.id}`)}
+                onChange={(e) => up(pn.id, (x) => patchLayer(x, l.id, { opacity: +e.target.value }), `lop:${l.id}`)}
                 onPointerUp={() => store.endMerge()}
               />
               <span className="mini-btns">
@@ -113,7 +118,7 @@ export function Inspector({ f, fps, camKey, setCamKey, onImportImage }: Props) {
           ))}
         </ul>
         <div className="row">
-          <button onClick={() => up(pn.id, (x) => ({ ...x, layers: x.layers.map((y) => (y.id === x.activeLayerId ? { ...y, src: "" } : y)) }))}>このレイヤーを消す</button>
+          <button onClick={() => up(pn.id, (x) => patchLayer(x, x.activeLayerId, { src: "" }))}>このレイヤーを消す</button>
         </div>
       </section>
 
@@ -191,11 +196,7 @@ const PRESETS: { name: string; start: () => Cam; end: () => Cam }[] = [
 ];
 
 function addLayer(p: Panel): Panel {
-  const l = newLayer(`レイヤー${p.layers.length + 1}`);
-  const i = p.layers.findIndex((x) => x.id === p.activeLayerId);
-  const layers = p.layers.slice();
-  layers.splice(i + 1, 0, l);
-  return { ...p, layers, activeLayerId: l.id };
+  return insertLayerAfterActive(p, newLayer(`レイヤー${p.layers.length + 1}`));
 }
 
 function moveLayer(p: Panel, id: string, dir: 1 | -1): Panel {
