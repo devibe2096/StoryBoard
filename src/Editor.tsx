@@ -7,13 +7,19 @@ import { store } from "./store";
 export type Tool = "pen" | "eraser" | "camera";
 export type CamKey = "start" | "end";
 
+/** オニオンスキン（前後のパネルを薄く重ねる）の設定 */
+export type OnionSettings = { enabled: boolean; before: number; after: number; opacity: number };
+export const ONION_COLOR = { before: "#e0553a", after: "#2e9e6e" };
+/** 重ねるパネル。offset は今のパネルからの距離（前は負、後は正） */
+export type OnionPanel = { panel: Panel; offset: number };
+
 type Props = {
   panel: Panel;
-  prevPanel?: Panel;
+  onionPanels: OnionPanel[];
   tool: Tool;
   color: string;
   size: number;
-  onion: boolean;
+  onion: OnionSettings;
   camKey: CamKey;
   setCamKey: (k: CamKey) => void;
   /** 再生・プレビュー中は時刻が入る（描けない） */
@@ -86,17 +92,21 @@ export function Editor(props: Props) {
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
     ctx.shadowBlur = 0;
-    if (p.onion && p.prevPanel) {
+    if (p.onion.enabled && p.onionPanels.length) {
       onionBuf.current ??= makeCanvas();
       const o = onionBuf.current.getContext("2d")!;
-      o.clearRect(0, 0, STAGE_W, STAGE_H);
-      drawPanelLayers(o, p.prevPanel, { paper: false });
-      o.globalCompositeOperation = "source-in";
-      o.fillStyle = "#3d7bd9";
-      o.fillRect(0, 0, STAGE_W, STAGE_H);
-      o.globalCompositeOperation = "source-over";
-      ctx.globalAlpha = 0.28;
-      ctx.drawImage(onionBuf.current, 0, 0);
+      // 遠いものから描き、近いものほど濃くする
+      const list = [...p.onionPanels].sort((a, b) => Math.abs(b.offset) - Math.abs(a.offset));
+      for (const { panel: op, offset } of list) {
+        o.clearRect(0, 0, STAGE_W, STAGE_H);
+        drawPanelLayers(o, op, { paper: false });
+        o.globalCompositeOperation = "source-in";
+        o.fillStyle = offset < 0 ? ONION_COLOR.before : ONION_COLOR.after;
+        o.fillRect(0, 0, STAGE_W, STAGE_H);
+        o.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = onionAlpha(p.onion.opacity, Math.abs(offset));
+        ctx.drawImage(onionBuf.current, 0, 0);
+      }
       ctx.globalAlpha = 1;
     }
     drawPanelLayers(ctx, p.panel, { paper: false });
@@ -336,6 +346,11 @@ export function Editor(props: Props) {
       {previewTime === null && !activeLayer()?.visible && tool !== "camera" && <div className="editor-note">選んでいるレイヤーが非表示なので描けません</div>}
     </div>
   );
+}
+
+/** 距離 1 で設定の濃さ、離れるほど薄く */
+export function onionAlpha(opacity: number, distance: number): number {
+  return opacity * Math.pow(0.55, distance - 1);
 }
 
 const clampZoom = (z: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));

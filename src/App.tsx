@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Editor, type CamKey, type Tool } from "./Editor";
+import { Editor, ONION_COLOR, type CamKey, type OnionPanel, type OnionSettings, type Tool } from "./Editor";
 import { exportAnimatic, exportSheetPDF, exportSheetPNGs, safeName } from "./exporters";
 import { Inspector } from "./Inspector";
 import { STAGE_H, STAGE_W, clonePanel, flatten, movePanel, mapCut, mapScene, newCut, newLayer, newPanel, newProject, newScene, normalizeProject, totalDuration, type Project } from "./model";
@@ -8,6 +8,16 @@ import { autosave, baseName, confirmAsk, fileToDataURL, isTauri, loadAutosave, o
 import { panelAtTime } from "./render";
 import { store, useProject, useStoreTick } from "./store";
 import { Timeline } from "./Timeline";
+
+const ONION_KEY = "storyboard.onion";
+function loadOnion(): OnionSettings {
+  const d: OnionSettings = { enabled: false, before: 1, after: 1, opacity: 0.3 };
+  try {
+    return { ...d, ...JSON.parse(localStorage.getItem(ONION_KEY) ?? "{}") };
+  } catch {
+    return d;
+  }
+}
 
 const COLORS = ["#1b1b1b", "#5a5a5a", "#2f6fd6", "#d9472b", "#2e9e5b", "#f2b134"];
 const PROJECT_FILTER = { name: "絵コンテ（StoryBoard）", extensions: ["sbd"] };
@@ -24,7 +34,13 @@ export function App() {
   const [tool, setTool] = useState<Tool>("pen");
   const [color, setColor] = useState(COLORS[0]);
   const [size, setSize] = useState(6);
-  const [onion, setOnion] = useState(false);
+  const [onion, setOnionState] = useState<OnionSettings>(loadOnion);
+  const setOnion = (patch: Partial<OnionSettings>) =>
+    setOnionState((o) => {
+      const n = { ...o, ...patch };
+      localStorage.setItem(ONION_KEY, JSON.stringify(n));
+      return n;
+    });
   const [camKey, setCamKey] = useState<CamKey>("start");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState<{ label: string; ratio: number } | null>(null);
@@ -304,7 +320,7 @@ export function App() {
     if (k === "b") return setTool("pen");
     if (k === "e") return setTool("eraser");
     if (k === "c") return setTool("camera");
-    if (k === "o") return setOnion((v) => !v);
+    if (k === "o") return setOnion({ enabled: !onion.enabled });
     if (k === "p") return setPreview((v) => !v);
     if (k === "n") return addPanel();
     if (k === "arrowright") return e.preventDefault(), go(1);
@@ -322,6 +338,9 @@ export function App() {
   (window as unknown as { __sb: unknown }).__sb = { store, flatten };
 
   const previewTime = playing || preview ? time : null;
+  const onionPanels: OnionPanel[] = [];
+  for (let d = 1; d <= onion.before; d++) if (flat[sel.index - d]) onionPanels.push({ panel: flat[sel.index - d].panel, offset: -d });
+  for (let d = 1; d <= onion.after; d++) if (flat[sel.index + d]) onionPanels.push({ panel: flat[sel.index + d].panel, offset: d });
 
   return (
     <div className="app">
@@ -402,10 +421,36 @@ export function App() {
             ))}
             <input type="color" value={color} onChange={(e) => setColor(e.target.value)} title="色を選ぶ" />
           </div>
-          <label className="switch">
-            <input type="checkbox" checked={onion} onChange={(e) => setOnion(e.target.checked)} />
-            前のパネルを透かす (O)
-          </label>
+          <div className="onion" data-testid="onion">
+            <label className="switch">
+              <input type="checkbox" checked={onion.enabled} onChange={(e) => setOnion({ enabled: e.target.checked })} data-testid="onion-toggle" />
+              オニオンスキン (O)
+            </label>
+            {onion.enabled && (
+              <>
+                <label>
+                  <span style={{ color: ONION_COLOR.before }}>前</span>
+                  <select value={onion.before} onChange={(e) => setOnion({ before: +e.target.value })} data-testid="onion-before">
+                    {[0, 1, 2, 3].map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span style={{ color: ONION_COLOR.after }}>後</span>
+                  <select value={onion.after} onChange={(e) => setOnion({ after: +e.target.value })} data-testid="onion-after">
+                    {[0, 1, 2, 3].map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  濃さ
+                  <input type="range" min={0.1} max={0.8} step={0.05} value={onion.opacity} onChange={(e) => setOnion({ opacity: +e.target.value })} />
+                </label>
+              </>
+            )}
+          </div>
           <span className="spacer" />
           <label className="switch">
             <input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} data-testid="preview" />
@@ -421,7 +466,7 @@ export function App() {
         </div>
         <Editor
           panel={sel.panel}
-          prevPanel={flat[sel.index - 1]?.panel}
+          onionPanels={onionPanels}
           tool={tool}
           color={color}
           size={size}

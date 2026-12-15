@@ -154,3 +154,6 @@ input[type="color"] { width: 28px; height: 24px; padding: 0; border: none; backg
 .busy { position: fixed; inset: 0; background: #0009; display: grid; place-items: center; z-index: 10; }
 .busy > div { background: var(--panel); padding: 20px 28px; border-radius: 10px; border: 1px solid var(--line); text-align: center; }
 .busy progress { width: 280px; }
+.onion { display: inline-flex; align-items: center; gap: 8px; }
+.onion select { padding: 1px 2px; }
+.onion input[type="range"] { width: 70px; }
