@@ -19,4 +19,4 @@
 - UI にアイコン（絵文字・汎用アイコン）は使わない。文字だけ。
 - 確認はヘッドレスで（ウィンドウを開かない）：`npm run build` → `npm run test:e2e`（インストール済みの Edge をヘッドレスで使う。結果は `tests/out`）。Rust は `cargo test`（src-tauri）。
 - 起動: `npm run tauri dev` / 本番ビルド: `npx tauri build --no-bundle` → `src-tauri/target/release/storyboard.exe`。
-- アプリを開くショートカットはデスクトップではなくこのフォルダーの中（`コマ帳 StoryBoard.lnk`）に置く。作り直したら、それが新しい exe を指していることを確かめる。
+- アプリを開くショートカットはこのフォルダーの中（`コマ帳 StoryBoard.lnk`）に置く。デスクトップにも同じものがある（初回にピン止めしやすくするため。消さない）。作り直したら、両方が新しい exe を指していることを確かめる。
