@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Editor, ONION_COLOR, type CamKey, type OnionPanel, type OnionSettings, type Tool } from "./Editor";
 import { exportAnimatic, exportSheetPDF, exportSheetPNGs, safeName } from "./exporters";
+import { HotkeySettings } from "./HotkeySettings";
+import { findAction, hint, useBindings, type ActionId } from "./hotkeys";
 import { Inspector } from "./Inspector";
 import { STAGE_H, STAGE_W, clonePanel, flatten, insertLayerAfterActive, movePanel, mapCut, mapScene, newCut, newLayer, newPanel, newProject, newScene, normalizeProject, totalDuration, type Panel, type Project } from "./model";
 import { Outline } from "./Outline";
@@ -162,6 +164,13 @@ export function App() {
     const f = flat[Math.max(0, Math.min(flat.length - 1, sel.index + d))];
     select(f.panel.id);
   };
+  /** カット／シーンの先頭パネルへ移動（d=-1 前、+1 次） */
+  const goGroup = (key: "cut" | "scene", d: number) => {
+    const heads = flat.filter((f, i) => i === 0 || f[key].id !== flat[i - 1][key].id);
+    const cur = heads.findIndex((f) => f[key].id === sel[key].id);
+    const t = heads[Math.max(0, Math.min(heads.length - 1, cur + d))];
+    if (t) select(t.panel.id);
+  };
 
   // ---- 画像の取り込み ----
   const importImageFile = async (file: File) => {
@@ -290,34 +299,46 @@ export function App() {
     setWindowTitle(title);
   }, [title]);
 
-  // ---- キーボード ----
-  const keysRef = useRef<(e: KeyboardEvent) => void>(() => {});
-  keysRef.current = (e: KeyboardEvent) => {
-    const tag = (e.target as HTMLElement).tagName;
-    const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-    const ctrl = e.ctrlKey || e.metaKey;
-    const k = e.key.toLowerCase();
-    if (ctrl && k === "s") return e.preventDefault(), void doSave(e.shiftKey);
-    if (ctrl && k === "o") return e.preventDefault(), void doOpen();
-    if (typing) return;
-    if (ctrl && k === "z") return e.preventDefault(), e.shiftKey ? store.redo() : store.undo();
-    if (ctrl && k === "y") return e.preventDefault(), store.redo();
-    if (ctrl && k === "d") return e.preventDefault(), dupPanel();
-    if (ctrl) return;
-    if (k === " ") return e.preventDefault(), play();
-    if (k === "b") return setTool("pen");
-    if (k === "e") return setTool("eraser");
-    if (k === "c") return setTool("camera");
-    if (k === "o") return setOnion({ enabled: !onion.enabled });
-    if (k === "p") return setPreview((v) => !v);
-    if (k === "n") return addPanel();
-    if (k === "arrowright") return e.preventDefault(), go(1);
-    if (k === "arrowleft") return e.preventDefault(), go(-1);
-    if (k === "[") return setSize((s) => Math.max(1, s - 1));
-    if (k === "]") return setSize((s) => Math.min(80, s + 1));
+  // ---- キーボード（割り当ては hotkeys.ts / 設定画面で変えられる） ----
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const bindings = useBindings();
+  const bindingsRef = useRef(bindings);
+  bindingsRef.current = bindings;
+  const settingsOpenRef = useRef(false);
+  settingsOpenRef.current = settingsOpen;
+
+  const actions: Record<ActionId, () => void> = {
+    play, loop: () => setLoop((v) => !v), preview: () => setPreview((v) => !v),
+    prevPanel: () => go(-1), nextPanel: () => go(1),
+    prevCut: () => goGroup("cut", -1), nextCut: () => goGroup("cut", 1),
+    prevScene: () => goGroup("scene", -1), nextScene: () => goGroup("scene", 1),
+    firstPanel: () => select(flat[0].panel.id), lastPanel: () => select(flat[flat.length - 1].panel.id),
+    toolPen: () => setTool("pen"), toolEraser: () => setTool("eraser"), toolCamera: () => setTool("camera"),
+    onion: () => setOnion({ enabled: !onion.enabled }),
+    sizeDown: () => setSize((s) => Math.max(1, s - 1)), sizeUp: () => setSize((s) => Math.min(80, s + 1)),
+    camStart: () => (setTool("camera"), setCamKey("start")), camEnd: () => (setTool("camera"), setCamKey("end")),
+    addPanel, addCut, addScene, dupPanel,
+    movePanelBack: () => store.update((p) => movePanel(p, sel.panel.id, -1)),
+    movePanelFwd: () => store.update((p) => movePanel(p, sel.panel.id, 1)),
+    delPanel: deletePanel, delCut: deleteCut, delScene: deleteScene,
+    undo: () => store.undo(), redo: () => store.redo(),
+    new: () => void doNew(), open: () => void doOpen(), save: () => void doSave(false), saveAs: () => void doSave(true),
+    importImage: () => void importImage(), importAudio: () => void importAudio(),
+    exportPDF: () => void exportPDF(), exportPNG: () => void exportPNG(), exportVideo: () => void exportVideo(),
+    openSettings: () => setSettingsOpen(true),
   };
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
   useEffect(() => {
-    const h = (e: KeyboardEvent) => keysRef.current(e);
+    const h = (e: KeyboardEvent) => {
+      if (settingsOpenRef.current) return; // 設定画面のあいだは設定画面がキーを受ける
+      const tag = (e.target as HTMLElement).tagName;
+      const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+      const id = findAction(e, bindingsRef.current, typing);
+      if (!id) return;
+      e.preventDefault();
+      actionsRef.current[id]();
+    };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, []);
@@ -340,6 +361,7 @@ export function App() {
           <button onClick={doOpen}>開く</button>
           <button onClick={() => doSave(false)} data-testid="save">保存</button>
           <button onClick={() => doSave(true)}>別名で保存</button>
+          <button onClick={() => setSettingsOpen(true)} data-testid="hotkey-open">ホットキー{hint(bindings.openSettings)}</button>
         </div>
         <div className="group">
           <button onClick={() => store.undo()} disabled={!store.canUndo} data-testid="undo">元に戻す</button>
@@ -388,9 +410,9 @@ export function App() {
           <div className="seg">
             {(
               [
-                ["pen", "ペン (B)"],
-                ["eraser", "消しゴム (E)"],
-                ["camera", "カメラ (C)"],
+                ["pen", `ペン${hint(bindings.toolPen)}`],
+                ["eraser", `消しゴム${hint(bindings.toolEraser)}`],
+                ["camera", `カメラ${hint(bindings.toolCamera)}`],
               ] as const
             ).map(([t, l]) => (
               <button key={t} className={tool === t ? "on" : ""} onClick={() => setTool(t)} data-testid={`tool-${t}`}>
@@ -412,7 +434,7 @@ export function App() {
           <div className="onion" data-testid="onion">
             <label className="switch">
               <input type="checkbox" checked={onion.enabled} onChange={(e) => setOnion({ enabled: e.target.checked })} data-testid="onion-toggle" />
-              オニオンスキン (O)
+              オニオンスキン{hint(bindings.onion)}
             </label>
             {onion.enabled && (
               <>
@@ -442,7 +464,7 @@ export function App() {
           <span className="spacer" />
           <label className="switch">
             <input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} data-testid="preview" />
-            カメラ込みで見る (P)
+            カメラ込みで見る{hint(bindings.preview)}
           </label>
           <button className="play" onClick={play} data-testid="play">
             {playing ? "停止" : "再生"}
@@ -478,6 +500,7 @@ export function App() {
       <div className="status" data-testid="status">
         {status}
       </div>
+      {settingsOpen && <HotkeySettings onClose={() => setSettingsOpen(false)} />}
       {busy && (
         <div className="busy">
           <div>

@@ -13,6 +13,7 @@
 - `src/store.ts` 状態と元に戻す（`update(fn, mergeKey)` 同じキーは1回にまとめる）
 - `src/render.ts` レイヤーのキャンバス化・カメラ込みの描画
 - `src/exporters.ts` シート・PDF・動画
+- `src/hotkeys.ts` ホットキーの定義・保存（localStorage `storyboard.hotkeys`）/ `HotkeySettings.tsx` 設定画面
 - `src/Editor.tsx` 描画とカメラ枠 / `Outline.tsx` 左の一覧 / `Inspector.tsx` 右 / `Timeline.tsx` 下
 
 ## 決まりごと
