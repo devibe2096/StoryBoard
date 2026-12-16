@@ -249,26 +249,35 @@ export function normalizeProject(raw: unknown): Project {
   const r = raw as Partial<Project>;
   if (!r || r.format !== "storyboard-project" || !Array.isArray(r.scenes)) throw new Error("絵コンテのプロジェクトファイルではありません");
   const base = newProject();
+  // パネルの無いカット・カットの無いシーンは捨てる（画面側は「パネルが1つはある」前提）
+  const scenes = r.scenes
+    .map((s) => ({
+      ...s,
+      cuts: s.cuts
+        .map((c) => ({
+          ...c,
+          panels: c.panels.map((pn) => {
+            const d = newPanel();
+            const layers = pn.layers?.length ? pn.layers : d.layers;
+            return {
+              ...d,
+              ...pn,
+              camera: { ...d.camera, ...(pn.camera ?? {}) },
+              layers,
+              // 選んでいるレイヤーが実在しなければ先頭にする
+              activeLayerId: layers.some((l) => l.id === pn.activeLayerId) ? pn.activeLayerId : layers[layers.length - 1].id,
+            };
+          }),
+        }))
+        .filter((c) => c.panels.length),
+    }))
+    .filter((s) => s.cuts.length);
   return {
     ...base,
     ...r,
+    fps: Number.isFinite(r.fps) && r.fps! > 0 ? r.fps! : base.fps,
     audio: r.audio ?? null,
-    scenes: r.scenes.map((s) => ({
-      ...s,
-      cuts: s.cuts.map((c) => ({
-        ...c,
-        panels: c.panels.map((pn) => {
-          const d = newPanel();
-          return {
-            ...d,
-            ...pn,
-            camera: { ...d.camera, ...(pn.camera ?? {}) },
-            layers: pn.layers?.length ? pn.layers : d.layers,
-            activeLayerId: pn.activeLayerId ?? pn.layers?.[0]?.id ?? d.activeLayerId,
-          };
-        }),
-      })),
-    })),
+    scenes: scenes.length ? scenes : base.scenes,
   } as Project;
 }
 
@@ -290,7 +299,10 @@ export function easeT(t: number, e: Easing): number {
 
 export function lerpCam(a: Cam, b: Cam, t: number): Cam {
   // ズームは掛け算で補間すると見た目の速さが一定になる
-  const zoom = Math.exp(Math.log(a.zoom) + (Math.log(b.zoom) - Math.log(a.zoom)) * t);
+  // 倍率が 0 以下だと log が NaN になるので下限を置く
+  const za = Math.max(a.zoom, 0.01);
+  const zb = Math.max(b.zoom, 0.01);
+  const zoom = Math.exp(Math.log(za) + (Math.log(zb) - Math.log(za)) * t);
   return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, zoom, rot: a.rot + (b.rot - a.rot) * t };
 }
 
@@ -324,7 +336,9 @@ export function describeCamera(pn: Panel): string {
 }
 
 export function formatTime(sec: number, fps: number): string {
-  const s = Math.floor(sec);
-  const f = Math.round((sec - s) * fps);
+  // 先にコマ数へ丸めてから分ける（1.99 秒が「1+24」にならないように）
+  const total = Math.round(sec * fps);
+  const s = Math.floor(total / fps);
+  const f = total - s * fps;
   return `${s}+${String(f).padStart(2, "0")}`;
 }

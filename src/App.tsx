@@ -26,7 +26,7 @@ const PROJECT_FILTER = { name: "絵コンテ（StoryBoard）", extensions: ["sbd
 
 export function App() {
   const project = useProject();
-  useStoreTick();
+  const tick = useStoreTick();
   const flat = useMemo(() => flatten(project), [project]);
   const [selectedId, setSelectedId] = useState(() => flat[0].panel.id);
   const [time, setTimeState] = useState(0);
@@ -292,7 +292,8 @@ export function App() {
       autosave(JSON.stringify({ path: store.path, dirty: store.dirty, project })).catch(() => {});
     }, 1500);
     return () => window.clearTimeout(t);
-  }, [project]);
+    // 保存した（path・dirty が変わった）ときも控えを書き直す
+  }, [project, tick]);
   const title = `${store.dirty ? "* " : ""}${project.title}${store.path ? ` — ${baseName(store.path)}` : ""} | コマ帳 StoryBoard`;
   useEffect(() => {
     document.title = title;
